@@ -15,6 +15,10 @@
 
 ## Live Proof (Real Run — `4.62%` Pixel Diff, `+21px` Height Delta)
 
+
+https://github.com/user-attachments/assets/f2d77ecd-e00e-444d-a6fc-63fe903d50f9
+
+
 Original live site on the left, rebuilt Next.js + Tailwind v4 app on the right — captured, tokenized, probed, and verified 100% locally with **zero API keys**:
 
 ![Original site (left) vs rebuilt Next.js build (right) — 3.78% hero mismatch](docs/showcase/comparison-hero.jpg)
