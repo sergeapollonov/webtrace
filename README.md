@@ -4,6 +4,7 @@
 
 **Local-first AI agent skills & Playwright/CDP toolkit to reverse engineer any live website into clean, interactive Next.js/React code — zero API keys required.**
 
+[![CI](https://github.com/sergeapollonov/webtrace/actions/workflows/ci.yml/badge.svg)](https://github.com/sergeapollonov/webtrace/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
 [![Node >=20](https://img.shields.io/badge/node-%3E%3D20-16a34a?style=flat-square)](skills/reverse-engineer-website/scripts/package.json)
 [![Engine: Local Playwright + CDP](https://img.shields.io/badge/engine-Playwright%20%2B%20CDP-0f172a?style=flat-square)](skills/reverse-engineer-website/scripts/capture.mjs)
@@ -11,6 +12,32 @@
 [![Security: SkillSpector Audited](https://img.shields.io/badge/security-SkillSpector%20audited-7c3aed?style=flat-square)](#security--verification)
 
 </div>
+
+## Live Proof (Real Run — `4.62%` Pixel Diff, `+21px` Height Delta)
+
+Original live site on the left, rebuilt Next.js + Tailwind v4 app on the right — captured, tokenized, probed, and verified 100% locally with **zero API keys**:
+
+![Original site (left) vs rebuilt Next.js build (right) — 3.78% hero mismatch](docs/showcase/comparison-hero.jpg)
+
+```text
+Reference 1440x4593  Build 1440x4614   |  probe.mjs --against parity:
+Height delta: +21px (0.45%)            |  onLoadAnimations         9  vs  9
+Overall mismatch: 4.62%                |  preloader (0% -> 100%)   1  vs  1
+                                       |  loopingAnimations        4  vs  4
+  Tile 1 (0–900)     3.78%             |  customInteractiveGroups  1  vs  1  (horizontal hover-accordion)
+  Tile 3 (1800–2700) 3.56%             |  customCursorFollowers    7  vs  7  (6-dot trail + HOVER pill)
+  Tile 5 (3600–4500) 2.39%             |  textAnimationLoops       1  vs  1  (width-locked scramble)
+                                       |  smoothNavigation (Lenis) 1  vs  1
+```
+
+<details>
+<summary>View full-page side-by-side comparison (hero to footer, 1440×4593)</summary>
+
+![Full-page desktop comparison](docs/showcase/comparison-overview.jpg)
+
+</details>
+
+---
 
 ## Quick Install
 
@@ -35,12 +62,12 @@ No paid scraper API keys, no 14-skill bloat, no Python or Remotion dependencies 
 | Capability | Cloud-scraper workflows | `webtrace` (Local-First) |
 |---|---|---|
 | **API Keys / Cost** | Requires external scraper API key; lazy-load scrolling gated behind paid plan | **100% local Playwright** — zero API keys, free lazy-load auto-scroll (`img.decode()` + `IntersectionObserver`) |
-| **Tall Page Screenshots** | Hard 40 MP (~27k px) ceiling | Automatic band-by-band **Sharp stitching** for arbitrarily tall pages |
+| **Tall Page Screenshots** | Hard 40 MP (~27k px) ceiling; `fullPage: true` resizes viewport and breaks flex/`vh` layouts | Viewport-preserving band-by-band **Sharp stitching** at any height — never deforms live layout |
 | **Design Tokens** | Agent guesses colors, radii, and typography from PNGs | **`tokens.mjs`** extracts clustered **W3C DTCG (`tokens.json`)** + drop-in **Tailwind v4 `@theme` & `:root` (`tokens.css`)** |
 | **Layout Accuracy** | One wrong section height shifts the entire page diff | **`sections.json`** maps landmark bounding boxes (`x, y, width, height`, `grid`/`flex`, `gap`, `padding`) |
 | **Deep Asset Recovery** | Basic `<img>` list only | Highest-res `srcset`/`<picture>`, CSS `background-image`, and deduplicated **inline `.svg` export** |
 | **SPA & Rich Media Intel** | Blind to Lottie, Rive, GLB, sourcemaps | **`artifacts.json`** passively records Lottie `.json`, `.riv`, `.glb`/`.gltf`, public `*.map`, and API origins |
-| **Motion & Widget Probing** | Misses plain-`<div>` tabs, cursor effects, and `<canvas>` | **`probe.mjs` v2** adds **CDP `DOMDebugger.getEventListeners`** + `MutationObserver`, **`pointerSweep`** (spotlight/tilt), and **3-frame `pixelmatch` canvas/video activity** |
+| **Motion & Widget Probing** | Misses plain-`<div>` tabs, hover-accordions, custom cursors, preloaders, and `<canvas>` | **`probe.mjs` v2** detects **CDP non-ARIA & horizontal hover-accordions**, **custom pixel/trail cursors**, **self-removing preloaders at `t=0`**, **repeating text scrambles**, **Lenis smooth navigation**, **`pointerSweep`**, and **3-frame canvas/video activity** |
 | **Live Browser Attach** | Isolated headless browser only | Optional **`--cdp-url`** flag on all browser scripts to attach to an existing Chrome DevTools session |
 | **Workflow Modes** | Single-page 1:1 copy only | Supports **1:1 Clone**, **Multi-Page (`--routes`)**, **Rebrand (`--rebrand`)**, and **Interactive Demo-State** |
 | **Package Footprint** | 14 skills (~1.2 MB, Python + Remotion templates) | **6 Focused Core skills (~316 KB)** — single Node.js runtime, zero context bloat |
