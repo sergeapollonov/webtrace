@@ -39,9 +39,11 @@ export async function autoScrollPage(page, { maxSteps = 45, stepDelayMs = 140 } 
         }
       });
       await Promise.race([Promise.allSettled(decodeWork), pause(2500)]);
+      // Let late IntersectionObserver footer reveals finish before returning to top.
+      await pause(750);
 
-      window.scrollTo(0, 0);
-      await pause(400);
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      await pause(450);
       return step;
     },
     { maxSteps, stepDelayMs },

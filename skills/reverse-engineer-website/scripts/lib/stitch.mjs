@@ -1,11 +1,12 @@
 import sharp from 'sharp';
 
 /**
- * Captures a full-page PNG. Uses Playwright's native fullPage screenshot for standard pages
- * and seamlessly falls back to band-by-band stitching with sharp for tall pages (>14,000px)
- * or when Chromium's texture/40MP cap throws.
+ * Captures a full-page PNG by scrolling the real, unmodified viewport band-by-band and
+ * compositing with sharp. Unlike Playwright's un-clipped `fullPage: true` (which resizes
+ * Chromium's internal layout viewport height and can break vh units, flexbox, or clip pages),
+ * band stitching preserves exact live desktop/mobile layout geometry at any page height.
  */
-export async function captureFullPagePng(page, { maxSingleHeight = 14000 } = {}) {
+export async function captureFullPagePng(page) {
   const metrics = await page.evaluate(() => ({
     scrollHeight: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0),
     viewportWidth: window.innerWidth,
@@ -13,16 +14,7 @@ export async function captureFullPagePng(page, { maxSingleHeight = 14000 } = {})
     dpr: window.devicePixelRatio || 1,
   }));
 
-  if (metrics.scrollHeight <= maxSingleHeight) {
-    try {
-      const buffer = await page.screenshot({ fullPage: true, type: 'png' });
-      return { buffer, stitched: false, bands: 1 };
-    } catch {
-      // Fall through to band-by-band stitching when Chromium refuses single-pass capture.
-    }
-  }
-
-  const totalHeight = metrics.scrollHeight;
+  let totalHeight = Math.max(metrics.scrollHeight, metrics.viewportHeight);
   const bandHeight = Math.max(metrics.viewportHeight, 400);
   const bands = [];
   let hiddenFixed = false;
@@ -46,21 +38,27 @@ export async function captureFullPagePng(page, { maxSingleHeight = 14000 } = {})
               }
             }
           }
-          window.scrollTo(0, targetY);
+          window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
         },
         { targetY: y, hideFixed: y > 0 && !hiddenFixed },
       );
 
       if (y > 0) hiddenFixed = true;
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(140);
 
-      const actualScrollY = await page.evaluate(() => Math.round(window.scrollY));
+      const state = await page.evaluate(() => ({
+        scrollY: Math.round(window.scrollY),
+        scrollHeight: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0),
+      }));
+      if (state.scrollHeight > totalHeight && y === 0) {
+        totalHeight = state.scrollHeight;
+      }
+
       const shot = await page.screenshot({ type: 'png' });
       const meta = await sharp(shot, { limitInputPixels: false }).metadata();
       const scale = meta.width / metrics.viewportWidth;
 
-      // When near the bottom of the page, scrollY clamps and the requested band lives lower in the viewport.
-      const offsetInViewportCss = Math.max(0, y - actualScrollY);
+      const offsetInViewportCss = Math.max(0, y - state.scrollY);
       const topPx = Math.round(offsetInViewportCss * scale);
       const heightPx = Math.min(Math.round(takeHeight * scale), Math.max(1, meta.height - topPx));
 
@@ -96,7 +94,7 @@ export async function captureFullPagePng(page, { maxSingleHeight = 14000 } = {})
       .png()
       .toBuffer();
 
-    return { buffer, stitched: true, bands: bands.length };
+    return { buffer, stitched: bands.length > 1, bands: bands.length };
   } finally {
     await page.evaluate(() => {
       for (const el of document.querySelectorAll('[data-webtrace-orig-vis]')) {
@@ -105,7 +103,7 @@ export async function captureFullPagePng(page, { maxSingleHeight = 14000 } = {})
         else el.style.visibility = orig;
         delete el.dataset.webtraceOrigVis;
       }
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     });
   }
 }

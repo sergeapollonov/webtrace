@@ -48,14 +48,20 @@ export async function probeCustomWidgets(page, context, { interact = true } = {}
       const clickable = children.filter((child) => {
         if (hasAriaWidgetRole(child)) return false;
         const tag = child.tagName.toLowerCase();
-        if (!['div', 'span', 'li', 'button'].includes(tag)) return false;
+        if (!['div', 'span', 'li', 'button', 'article', 'section'].includes(tag)) return false;
         const style = getComputedStyle(child);
-        return style.cursor === 'pointer' || tag === 'button' || child.hasAttribute('onclick');
+        return (
+          style.cursor === 'pointer' ||
+          tag === 'button' ||
+          child.hasAttribute('onclick') ||
+          child.hasAttribute('tabindex') ||
+          child.hasAttribute('data-open')
+        );
       });
 
       if (clickable.length < 2) continue;
-      // Avoid giant page-section wrappers.
-      if (clickable.some((el) => el.getBoundingClientRect().height > 260)) continue;
+      // Avoid giant full-page wrappers, while allowing showcase cards up to 520px tall.
+      if (clickable.some((el) => el.getBoundingClientRect().height > 520)) continue;
 
       visitedParents.add(parent);
       const groupId = `wt-group-${groups.length}`;
@@ -96,7 +102,7 @@ export async function probeCustomWidgets(page, context, { interact = true } = {}
           const objectId = evalRes?.result?.objectId;
           if (objectId) {
             const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId });
-            if (listeners?.some((l) => ['click', 'mousedown', 'pointerdown', 'mouseup'].includes(l.type))) {
+            if (listeners?.some((l) => ['click', 'mousedown', 'pointerdown', 'mouseup', 'mouseenter', 'mouseover', 'pointerenter'].includes(l.type))) {
               cdpListenerConfirmed = true;
               break;
             }
@@ -130,7 +136,9 @@ export async function probeCustomWidgets(page, context, { interact = true } = {}
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
       const scope = parent.parentElement || document.body;
       const beforeText = (scope.innerText || '').trim();
-      const beforeItemHeight = el.getBoundingClientRect().height;
+      const beforeRect = el.getBoundingClientRect();
+      const beforeItemHeight = beforeRect.height;
+      const beforeItemWidth = beforeRect.width;
       const beforeScopeHeight = scope.getBoundingClientRect().height;
 
       let mutations = 0;
@@ -139,27 +147,33 @@ export async function probeCustomWidgets(page, context, { interact = true } = {}
       });
       observer.observe(scope, { childList: true, subtree: true, attributes: true, characterData: true });
 
+      el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+      el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       el.click();
-      await new Promise((done) => setTimeout(done, 280));
+      await new Promise((done) => setTimeout(done, 450));
       observer.disconnect();
 
       const afterText = (scope.innerText || '').trim();
-      const afterItemHeight = el.getBoundingClientRect().height;
+      const afterRect = el.getBoundingClientRect();
+      const afterItemHeight = afterRect.height;
+      const afterItemWidth = afterRect.width;
       const afterScopeHeight = scope.getBoundingClientRect().height;
 
       return {
         mutations,
         textChanged: afterText !== beforeText,
         itemHeightDelta: Math.round(afterItemHeight - beforeItemHeight),
+        itemWidthDelta: Math.round(afterItemWidth - beforeItemWidth),
         scopeHeightDelta: Math.round(afterScopeHeight - beforeScopeHeight),
       };
     }, { groupId: group.groupId, itemId: targetItem.itemId });
 
     if (!outcome) continue;
-    const changed = outcome.mutations > 0 || outcome.textChanged || Math.abs(outcome.scopeHeightDelta) >= 16;
+    const widthExpanded = Math.abs(outcome.itemWidthDelta) >= 40;
+    const changed = outcome.mutations > 0 || outcome.textChanged || Math.abs(outcome.scopeHeightDelta) >= 16 || widthExpanded;
     if (!changed) continue;
 
-    if (Math.abs(outcome.itemHeightDelta) >= 20 || (outcome.scopeHeightDelta >= 24 && !outcome.textChanged)) {
+    if (!widthExpanded && (Math.abs(outcome.itemHeightDelta) >= 20 || (outcome.scopeHeightDelta >= 24 && !outcome.textChanged))) {
       customDisclosures.push({
         rect: group.rect,
         labels: group.items.map((i) => i.label),
@@ -175,6 +189,8 @@ export async function probeCustomWidgets(page, context, { interact = true } = {}
         cdpListenerConfirmed,
         tested: true,
         works: true,
+        trigger: widthExpanded ? 'hover-or-click (horizontal accordion)' : 'click',
+        widthDeltaPx: outcome.itemWidthDelta,
         mutations: outcome.mutations,
       });
     }
