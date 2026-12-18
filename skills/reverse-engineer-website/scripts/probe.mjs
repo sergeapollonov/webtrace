@@ -8,7 +8,13 @@ import { parseArgs } from 'node:util';
 import { openBrowser } from './lib/browser.mjs';
 import { fail, parseHttpUrl, parseSize } from './lib/common.mjs';
 import { contactSheet } from './lib/image.mjs';
-import { probeCustomWidgets, probePointerSweep, probeRichMediaRegions } from './lib/probe-v2.mjs';
+import {
+  probeCustomCursor,
+  probeCustomWidgets,
+  probePointerSweep,
+  probeRichMediaRegions,
+  probeTextLoops,
+} from './lib/probe-v2.mjs';
 
 const HELP = `Usage: node probe.mjs <url> [options]
 
@@ -857,15 +863,17 @@ try {
     `${widgets.tablists.length} tab set(s), ${widgets.disclosures.length} accordion item(s), ${widgets.carousels.length} carousel(s), ${widgets.videos.length} video(s)`,
   );
 
-  // --- webtrace v2 probes: plain-div CDP widgets, pointerSweep, and richMediaRegions ---
-  process.stdout.write('- probing custom non-ARIA widgets (CDP), pointer effects, and canvas/video activity ... ');
+  // --- webtrace v2 probes: plain-div CDP widgets, custom cursor, text loops, pointerSweep, and richMediaRegions ---
+  process.stdout.write('- probing custom widgets (CDP), custom cursor, text loops, pointer effects, and canvas/video ... ');
   const custom = await probeCustomWidgets(page, context, { interact: !values['no-interact'] });
   widgets.customTabGroups = custom.customTabGroups;
   widgets.customDisclosures = custom.customDisclosures;
+  report.customCursor = await probeCustomCursor(page);
+  report.textLoops = await probeTextLoops(page);
   report.pointerEffects = await probePointerSweep(page);
   report.richMediaRegions = await probeRichMediaRegions(page, networkRichAssets);
   console.log(
-    `${custom.customTabGroups.length + custom.customDisclosures.length} custom widget(s), ${report.pointerEffects.length} pointer effect(s), ${report.richMediaRegions.regions.filter((r) => r.animating).length} active canvas/media`,
+    `${custom.customTabGroups.length + custom.customDisclosures.length} custom widget(s), ${report.customCursor.followerCount} cursor follower(s), ${report.textLoops.length} text loop(s), ${report.pointerEffects.length} pointer effect(s), ${report.richMediaRegions.regions.filter((r) => r.animating).length} active canvas/media`,
   );
 } finally {
   await context.close().catch(() => {});
@@ -893,6 +901,8 @@ report.counts = {
   embeds: report.widgets.embeds.length,
   canvases: report.widgets.canvases.length,
   customInteractiveGroups: (report.widgets.customTabGroups?.length ?? 0) + (report.widgets.customDisclosures?.length ?? 0),
+  customCursorFollowers: report.customCursor?.followerCount ?? 0,
+  textAnimationLoops: report.textLoops?.length ?? 0,
   pointerEffects: report.pointerEffects?.length ?? 0,
   richMediaAnimating: report.richMediaRegions?.regions?.filter((r) => r.animating).length ?? 0,
 };
@@ -995,6 +1005,22 @@ for (const [idx, grp] of customTabGroups.entries()) {
 }
 for (const [idx, grp] of customDisclosures.entries()) {
   lines.push(`- Custom non-ARIA disclosure group ${idx + 1} at y ${grp.rect.y}: ${grp.labels.map((l) => `"${l}"`).join(', ')}. OPENS (delta ${grp.heightDeltaPx}px)${grp.cdpListenerConfirmed ? ' (CDP click listener confirmed)' : ''}`);
+}
+if (report.customCursor?.detected) {
+  lines.push('', '## Custom cursor', '');
+  lines.push(`- Hides system cursor (\`cursor: none\`): ${report.customCursor.hidesSystemCursor ? 'yes' : 'no'}`);
+  lines.push(`- Pointer-following elements detected: ${report.customCursor.followerCount}${report.customCursor.selectors.length ? ` (${report.customCursor.selectors.map((s) => `\`${s}\``).join(', ')})` : ''}`);
+  if (report.customCursor.labels.length) {
+    lines.push(`- Contextual cursor labels: ${report.customCursor.labels.map((l) => `"${l}"`).join(', ')}`);
+  }
+  lines.push('');
+}
+if (report.textLoops?.length) {
+  lines.push('', '## Repeating text / scramble loops', '');
+  for (const loop of report.textLoops) {
+    lines.push(`- \`${loop.selector}\`: "${loop.sampleText}" (${loop.mutations} idle text mutations observed — reproduce as a width-locked loop respecting \`prefers-reduced-motion\`)`);
+  }
+  lines.push('');
 }
 if (report.pointerEffects?.length) {
   lines.push('', '## Pointer-following effects (pointerSweep)', '');

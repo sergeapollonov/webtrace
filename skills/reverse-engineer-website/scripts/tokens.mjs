@@ -166,7 +166,20 @@ export async function extractDesignTokens(page) {
         }
       }
       if (style.transitionDuration && style.transitionDuration !== '0s') {
-        bump(transitionMap, `${style.transitionDuration.split(',')[0].trim()} | ${style.transitionTimingFunction.split(',')[0].trim()}`, 1);
+        const firstTopLevel = (str) => {
+          let depth = 0;
+          for (let i = 0; i < str.length; i += 1) {
+            if (str[i] === '(') depth += 1;
+            else if (str[i] === ')') depth = Math.max(0, depth - 1);
+            else if (str[i] === ',' && depth === 0) return str.slice(0, i).trim();
+          }
+          return str.trim();
+        };
+        bump(
+          transitionMap,
+          `${firstTopLevel(style.transitionDuration)} | ${firstTopLevel(style.transitionTimingFunction)}`,
+          1,
+        );
       }
 
       const role = /^h[1-6]$/.test(tag)

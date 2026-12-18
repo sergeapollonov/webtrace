@@ -372,3 +372,125 @@ export async function probeRichMediaRegions(page, networkRichAssets = []) {
     networkRichAssets,
   };
 }
+
+
+/**
+ * Enhancement D: Detects global custom cursors / pointer trails (cursor: none on root
+ * plus position: fixed, pointer-events: none follower elements whose transform/position tracks the mouse).
+ */
+export async function probeCustomCursor(page) {
+  const hidesSystemCursor = await page.evaluate(() => {
+    const htmlCursor = getComputedStyle(document.documentElement).cursor;
+    const bodyCursor = document.body ? getComputedStyle(document.body).cursor : '';
+    return htmlCursor === 'none' || bodyCursor === 'none';
+  });
+
+  const snapshotFixed = async () =>
+    page.evaluate(() => {
+      const list = [];
+      let idx = 0;
+      for (const el of document.querySelectorAll('*')) {
+        const s = getComputedStyle(el);
+        if (s.position !== 'fixed' || s.pointerEvents !== 'none') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 400 || r.height > 400) continue;
+        const key = el.dataset.wtCurKey || `wt-cur-${idx++}`;
+        el.dataset.wtCurKey = key;
+        list.push({
+          key,
+          tag: el.tagName.toLowerCase(),
+          cls: typeof el.className === 'string' ? el.className.trim().slice(0, 60) : '',
+          transform: s.transform,
+          left: s.left,
+          top: s.top,
+          text: (el.innerText || '').trim().slice(0, 30),
+        });
+        if (list.length >= 40) break;
+      }
+      return list;
+    });
+
+  await page.mouse.move(140, 140, { steps: 4 });
+  await pause(120);
+  const before = await snapshotFixed();
+
+  await page.mouse.move(540, 340, { steps: 8 });
+  await pause(120);
+  await page.mouse.move(820, 460, { steps: 8 });
+  await pause(120);
+  const after = await snapshotFixed();
+
+  const beforeMap = new Map(before.map((item) => [item.key, item]));
+  const followers = after.filter((item) => {
+    const prev = beforeMap.get(item.key);
+    if (!prev) return false;
+    return prev.transform !== item.transform || prev.left !== item.left || prev.top !== item.top;
+  });
+
+  const labels = await page.evaluate(() => {
+    const found = [];
+    for (const el of document.querySelectorAll('[data-cursor-label], [class*="cursor" i]')) {
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 24 && !found.includes(txt)) found.push(txt);
+    }
+    for (const el of document.querySelectorAll('[data-wt-cur-key]')) {
+      delete el.dataset.wtCurKey;
+    }
+    return found;
+  }).catch(() => []);
+
+  return {
+    detected: hidesSystemCursor || followers.length > 0,
+    hidesSystemCursor,
+    followerCount: followers.length,
+    selectors: [...new Set(followers.map((f) => (f.cls ? `${f.tag}.${f.cls.split(/\s+/)[0]}` : f.tag)))].slice(0, 6),
+    labels,
+  };
+}
+
+/**
+ * Enhancement E: Observes idle text mutations (characterData / childList) in headings and hero
+ * elements over a 3s window to detect repeating text-scramble, typewriter, or cycling-word loops.
+ */
+export async function probeTextLoops(page, { durationMs = 3000 } = {}) {
+  return page.evaluate(async (ms) => {
+    const counts = new Map();
+    const samples = new Map();
+    const findBucket = (node) => {
+      let el = node.nodeType === 1 ? node : node.parentElement;
+      if (!el) return null;
+      const anchor = el.closest('[data-scramble], [class*="scramble" i], [class*="typewriter" i], h1, h2, h3');
+      return anchor || null;
+    };
+
+    const observer = new MutationObserver((records) => {
+      for (const rec of records) {
+        const bucket = findBucket(rec.target);
+        if (!bucket) continue;
+        counts.set(bucket, (counts.get(bucket) || 0) + 1);
+        const text = (bucket.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (text) samples.set(bucket, text);
+      }
+    });
+
+    if (document.body) {
+      observer.observe(document.body, { characterData: true, childList: true, subtree: true });
+    }
+    await new Promise((done) => setTimeout(done, ms));
+    observer.disconnect();
+
+    const loops = [];
+    for (const [el, mutations] of counts.entries()) {
+      if (mutations < 4) continue;
+      const tag = el.tagName.toLowerCase();
+      const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/)[0] : '';
+      loops.push({
+        selector: cls ? `${tag}.${cls}` : tag,
+        tag,
+        sampleText: samples.get(el) || '',
+        mutations,
+      });
+    }
+    return loops;
+  }, durationMs);
+}

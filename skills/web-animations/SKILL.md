@@ -136,3 +136,5 @@ node "$SCRIPTS/probe.mjs" http://localhost:3000 --out .rea/motion/build \
   - Morphing / layout movement: `ease-in-out` or physics-based springs.
 - **No `scale(0)` pops:** Start subtle entrances from `scale(0.95); opacity: 0` rather than `scale(0)`.
 - **Respect `prefers-reduced-motion: reduce`:** Disable spatial travel and continuous loops, keeping state changes visible via instant switches or gentle opacity fades.
+
+- **Repeating text / scramble loops (`textLoops`):** When `.webtrace/motion/reference/report.json` reports `textAnimationLoops > 0` (character scramble, typewriter, or cycling headline words), lock each character or word slot to its measured pixel width (applying `scaleX` compression on wider transient glyphs) so surrounding copy never jitters horizontally, and render static final text under `prefers-reduced-motion: reduce`.
