@@ -137,6 +137,20 @@ try {
         throw new Error(`the build answered HTTP ${response.status()}`);
       }
       await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+      // Wait for any transient full-viewport page loader curtain to exit before capturing resting state.
+      await page
+        .waitForFunction(
+          () => {
+            if (document.documentElement.dataset.loading === '1') return false;
+            const loader = document.querySelector('[data-loader]');
+            if (!loader) return true;
+            const s = getComputedStyle(loader);
+            return s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) <= 0.05;
+          },
+          { timeout: 5000 },
+        )
+        .catch(() => {});
+      await page.waitForTimeout(350);
       if (!values['no-scroll']) await scrollThrough(page);
       if (values['wait-for']) {
         if (/^\d+$/.test(values['wait-for'])) await page.waitForTimeout(Number(values['wait-for']));

@@ -83,7 +83,71 @@ function installProbe() {
   const INTERACTIVE = 'a[href], button, [role="button"], [role="tab"], summary, input[type="submit"], input[type="button"], [class*="card" i], [class*="btn" i]';
   const nodes = [];
   const styleMutations = new Map();
+  let preloaderCandidate = null;
+  const preloaderRecord = {
+    detected: false,
+    selector: null,
+    initialText: '',
+    finalText: '',
+    exitedOrRemoved: false,
+  };
   const round = (value) => Math.round(value * 10) / 10;
+
+  function scanForPreloader() {
+    if (preloaderCandidate || !document.body) return;
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 900;
+    const candidates = document.querySelectorAll(
+      '[data-loader], [class*="loader" i], [class*="preload" i], [id*="loader" i], [id*="splash" i], body > div, body > div > div',
+    );
+    for (const el of candidates) {
+      if (!(el instanceof Element)) continue;
+      const s = getComputedStyle(el);
+      if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      const z = Number(s.zIndex);
+      const coversViewport = r.width >= vw * 0.8 && r.height >= vh * 0.8;
+      if (!coversViewport) continue;
+      if (!(Number.isFinite(z) && z >= 50) && !el.hasAttribute('data-loader')) continue;
+      preloaderCandidate = el;
+      preloaderRecord.detected = true;
+      preloaderRecord.selector = selectorOf(el);
+      preloaderRecord.initialText = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      preloaderRecord.finalText = preloaderRecord.initialText;
+      break;
+    }
+  }
+
+  function updatePreloaderState() {
+    if (!preloaderCandidate) {
+      scanForPreloader();
+      return;
+    }
+    if (!preloaderCandidate.isConnected) {
+      preloaderRecord.exitedOrRemoved = true;
+      return;
+    }
+    const txt = (preloaderCandidate.innerText || preloaderCandidate.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (txt) preloaderRecord.finalText = txt;
+    const s = getComputedStyle(preloaderCandidate);
+    const r = preloaderCandidate.getBoundingClientRect();
+    if (
+      s.display === 'none' ||
+      s.visibility === 'hidden' ||
+      Number(s.opacity) <= 0.05 ||
+      r.bottom <= 0 ||
+      r.top >= (window.innerHeight || 900) ||
+      preloaderCandidate.getAttribute('data-exit') === '1'
+    ) {
+      preloaderRecord.exitedOrRemoved = true;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    scanForPreloader();
+    setTimeout(updatePreloaderState, 150);
+  });
+  setInterval(updatePreloaderState, 200);
 
   new MutationObserver((records) => {
     for (const record of records) {
@@ -513,6 +577,10 @@ function installProbe() {
       return element.tagName === 'SUMMARY' ? element.parentElement.open : element.getAttribute('aria-expanded') === 'true';
     },
     focusMoved: (index) => document.activeElement !== nodes[index] && document.activeElement?.getAttribute('role') === 'tab',
+    preloader: () => {
+      updatePreloaderState();
+      return { ...preloaderRecord };
+    },
   };
 }
 
@@ -623,6 +691,13 @@ try {
     for (const animation of running) if (!onLoad.has(animation.key)) onLoad.set(animation.key, animation);
   }
   await page.waitForLoadState('load', { timeout: 30000 }).catch(() => {});
+  report.preloader = await inPage(() => window.__rea?.preloader?.() ?? { detected: false, selector: null, initialText: '', finalText: '', exitedOrRemoved: false }).catch(() => ({
+    detected: false,
+    selector: null,
+    initialText: '',
+    finalText: '',
+    exitedOrRemoved: false,
+  }));
   await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
   report.finalUrl = page.url();
   console.log(`${onLoad.size} animation(s)`);
@@ -884,6 +959,7 @@ try {
 const tested = (items) => items.filter((item) => item.tested);
 report.counts = {
   onLoadAnimations: report.onLoad.length,
+  preloader: report.preloader?.detected && report.preloader?.exitedOrRemoved ? 1 : 0,
   loopingAnimations: report.loops.length,
   scrollTriggeredAnimations: report.scrollTriggered.reduce((sum, entry) => sum + entry.total, 0),
   scriptDrivenElements: report.scriptDriven.length,
@@ -956,6 +1032,17 @@ for (const warning of report.warnings) lines.push(`- Warning: ${warning}`);
 lines.push('', '## Counts', '', '| Measure | Value |', '|---|---|');
 for (const [key, value] of Object.entries(report.counts)) lines.push(`| ${key} | ${value} |`);
 lines.push('', '## On load', '', sheets['load-filmstrip'] ? `Frames: \`${sheets['load-filmstrip']}\`\n` : '', animationTable(report.onLoad));
+if (report.preloader?.detected) {
+  lines.push(
+    '## Page loader / intro curtain',
+    '',
+    `- Selector: \`${report.preloader.selector}\``,
+    `- Text progression: "${report.preloader.initialText}" -> "${report.preloader.finalText}"`,
+    `- Exited / removed from DOM after load: ${report.preloader.exitedOrRemoved ? 'yes' : 'no'}`,
+    '- Note: Self-removing preloaders detach before `capture.mjs` saves `page.html`; rebuild the intro curtain from this record and `load-filmstrip.png`.',
+    '',
+  );
+}
 lines.push('## Looping', '', animationTable(report.loops));
 lines.push('## Triggered by scrolling', '', sheets['scroll-reveals'] ? `Frames: \`${sheets['scroll-reveals']}\`\n` : '');
 lines.push(animationTable(report.scrollTriggered.flatMap((entry) => entry.animations)));
