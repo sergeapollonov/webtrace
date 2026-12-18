@@ -65,10 +65,11 @@ async function scrollThrough(page) {
     const pause = (ms) => new Promise((done) => setTimeout(done, ms));
     const step = Math.max(200, Math.floor(window.innerHeight * 0.8));
     for (let y = 0; y < document.documentElement.scrollHeight; y += step) {
-      window.scrollTo(0, y);
+      window.scrollTo({ top: y, left: 0, behavior: 'instant' });
       await pause(120);
     }
-    window.scrollTo(0, 0);
+    window.__lenis?.scrollTo?.(0, { immediate: true });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     await pause(250);
   });
 }

@@ -510,3 +510,52 @@ export async function probeTextLoops(page, { durationMs = 3000 } = {}) {
     return loops;
   }, durationMs);
 }
+
+
+/**
+ * Enhancement F: Detects smooth scroll & animated in-page anchor navigation (Lenis, Locomotive,
+ * ScrollSmoother, CSS scroll-behavior: smooth, or JS-interpolated anchor scrolling).
+ */
+export async function probeSmoothNavigation(page, detectedLibraries = []) {
+  const libMatch = detectedLibraries.find((lib) => /lenis|locomotive|scrollsmoother|smooth/i.test(lib)) ?? null;
+  const result = await page.evaluate(async (lib) => {
+    const html = document.documentElement;
+    const hasLenisClass = html.classList.contains('lenis') || Boolean(window.Lenis || window.__lenis);
+    const cssSmooth = getComputedStyle(html).scrollBehavior === 'smooth';
+    const mechanism = lib || (hasLenisClass ? 'Lenis smooth scroll' : cssSmooth ? 'CSS scroll-behavior: smooth' : null);
+
+    let anchorInterpolates = false;
+    const startY = Math.round(window.scrollY);
+    const links = Array.from(document.querySelectorAll('a[href^="#"]')).filter((a) => {
+      const href = a.getAttribute('href');
+      if (!href || href === '#' || href === '#top') return false;
+      const target = document.querySelector(href);
+      if (!target) return false;
+      const rect = target.getBoundingClientRect();
+      return Math.abs(rect.top + window.scrollY - startY) >= 250;
+    });
+
+    if (links.length > 0) {
+      const link = links[0];
+      const y0 = window.scrollY;
+      link.click();
+      await new Promise((done) => setTimeout(done, 70));
+      const yMid = window.scrollY;
+      await new Promise((done) => setTimeout(done, 260));
+      const yLater = window.scrollY;
+      if (Math.abs(yMid - y0) > 4 && Math.abs(yLater - yMid) > 10) {
+        anchorInterpolates = true;
+      }
+      window.__lenis?.scrollTo?.(0, { immediate: true });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+
+    return {
+      detected: Boolean(mechanism || anchorInterpolates),
+      mechanism: mechanism || (anchorInterpolates ? 'JS anchor smooth scroll' : null),
+      anchorInterpolates,
+    };
+  }, libMatch);
+
+  return result;
+}

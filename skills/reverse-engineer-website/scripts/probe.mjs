@@ -13,6 +13,7 @@ import {
   probeCustomWidgets,
   probePointerSweep,
   probeRichMediaRegions,
+  probeSmoothNavigation,
   probeTextLoops,
 } from './lib/probe-v2.mjs';
 
@@ -945,6 +946,7 @@ try {
   widgets.customDisclosures = custom.customDisclosures;
   report.customCursor = await probeCustomCursor(page);
   report.textLoops = await probeTextLoops(page);
+  report.smoothNavigation = await probeSmoothNavigation(page, report.libraries);
   report.pointerEffects = await probePointerSweep(page);
   report.richMediaRegions = await probeRichMediaRegions(page, networkRichAssets);
   console.log(
@@ -979,6 +981,7 @@ report.counts = {
   customInteractiveGroups: (report.widgets.customTabGroups?.length ?? 0) + (report.widgets.customDisclosures?.length ?? 0),
   customCursorFollowers: report.customCursor?.followerCount ?? 0,
   textAnimationLoops: report.textLoops?.length ?? 0,
+  smoothNavigation: report.smoothNavigation?.detected ? 1 : 0,
   pointerEffects: report.pointerEffects?.length ?? 0,
   richMediaAnimating: report.richMediaRegions?.regions?.filter((r) => r.animating).length ?? 0,
 };
@@ -1107,6 +1110,12 @@ if (report.textLoops?.length) {
   for (const loop of report.textLoops) {
     lines.push(`- \`${loop.selector}\`: "${loop.sampleText}" (${loop.mutations} idle text mutations observed — reproduce as a width-locked loop respecting \`prefers-reduced-motion\`)`);
   }
+  lines.push('');
+}
+if (report.smoothNavigation?.detected) {
+  lines.push('', '## Smooth scroll & anchor navigation', '');
+  lines.push(`- Mechanism: ${report.smoothNavigation.mechanism}`);
+  lines.push(`- Anchor click interpolates smoothly across frames: ${report.smoothNavigation.anchorInterpolates ? 'yes' : 'engine detected'}`);
   lines.push('');
 }
 if (report.pointerEffects?.length) {
