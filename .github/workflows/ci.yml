@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: skills/reverse-engineer-website/scripts/package-lock.json
+
+      - name: Install script dependencies
+        working-directory: skills/reverse-engineer-website/scripts
+        run: npm ci
+
+      - name: Check syntax of all .mjs scripts
+        run: |
+          for file in $(find skills -name '*.mjs' -not -path '*/node_modules/*'); do
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+      - name: Smoke test CLI --help for all 6 tools
+        working-directory: skills/reverse-engineer-website/scripts
+        run: |
+          for script in capture.mjs tokens.mjs slice.mjs probe.mjs snapshot.mjs compare.mjs; do
+            echo "Testing $script --help"
+            node "$script" --help > /dev/null
+          done
+
+      - name: Validate SKILL.md YAML frontmatter
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const skillsDir = path.resolve("skills");
+            for (const dir of fs.readdirSync(skillsDir)) {
+              const file = path.join(skillsDir, dir, "SKILL.md");
+              if (!fs.existsSync(file)) throw new Error(`Missing SKILL.md in ${dir}`);
+              const raw = fs.readFileSync(file, "utf8");
+              const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+              if (!match) throw new Error(`Missing YAML frontmatter in ${file}`);
+              if (!/^name:\s*\S+/m.test(match[1])) throw new Error(`Missing name in ${file}`);
+              if (!/^description:\s*\S+/m.test(match[1])) throw new Error(`Missing description in ${file}`);
+              console.log(`OK frontmatter: ${dir}/SKILL.md`);
+            }
+          '

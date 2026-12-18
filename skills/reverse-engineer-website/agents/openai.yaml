@@ -1,0 +1,4 @@
+interface:
+  display_name: "Webtrace — Reverse Engineer Website"
+  short_description: "Rebuild any live website into responsive, interactive code locally via Playwright, W3C tokens, and CDP motion probing — zero API keys."
+  default_prompt: "Use $reverse-engineer-website to reverse engineer this website URL locally into clean, interactive Next.js code."

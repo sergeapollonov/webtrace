@@ -1,0 +1,4 @@
+interface:
+  display_name: "Interactive showcases"
+  short_description: "Working tabs, sliders, accordions, and product demos"
+  default_prompt: "Use $interactive-showcases to make every tab set, carousel, accordion, toggle, and product demo on this site actually work, then verify each one."

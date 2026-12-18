@@ -1,0 +1,4 @@
+interface:
+  display_name: "Micro-interactions"
+  short_description: "Hover, press, and focus feedback that matches the reference"
+  default_prompt: "Use $micro-interactions to give every interactive element on this site a measured hover, press, and focus state, then verify them."

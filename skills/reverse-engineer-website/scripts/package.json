@@ -1,0 +1,23 @@
+{
+  "name": "webtrace-scripts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first capture, W3C design token extraction, slice, snapshot, compare, and CDP motion probe tooling for webtrace.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "capture": "node capture.mjs",
+    "tokens": "node tokens.mjs",
+    "slice": "node slice.mjs",
+    "snapshot": "node snapshot.mjs",
+    "compare": "node compare.mjs",
+    "probe": "node probe.mjs"
+  },
+  "dependencies": {
+    "pixelmatch": "^7.1.0",
+    "playwright-core": "^1.50.0",
+    "sharp": "^0.35.6"
+  }
+}

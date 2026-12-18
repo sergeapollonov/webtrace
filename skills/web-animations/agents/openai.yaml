@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web animations"
+  short_description: "Load, scroll, and looping animation that matches the reference"
+  default_prompt: "Use $web-animations to measure the reference site's animations and reproduce them on this site, then verify them."
